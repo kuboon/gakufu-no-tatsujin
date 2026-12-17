@@ -21,6 +21,13 @@ export interface CustomSpec {
   /** The time signature's beats — the notation carries none. */
   beatsPerBar: number;
   clef: ClefName;
+  /**
+   * The left hand, for two-hand mode. Empty when the link carries none.
+   *
+   * Written like {@link CustomSpec.mml} and held to its bar lines, exactly as a left hand on the
+   * song list is.
+   */
+  left: string;
 }
 
 /** The id every URL melody plays under. No song on the list may take it. */
@@ -35,6 +42,7 @@ export const BLANK: CustomSpec = {
   title: "",
   beatsPerBar: 4,
   clef: "treble",
+  left: "",
 };
 
 /** The most beats a bar may hold. Past this the notation is not saying anything a player reads. */
@@ -65,6 +73,7 @@ export function readSearch(search: string): CustomSpec | null {
     // so, not quietly play in a time signature nobody chose.
     beatsPerBar: beats === null ? 4 : Number(beats),
     clef: params.get("clef") === "bass" ? "bass" : "treble",
+    left: params.get("left") ?? "",
   };
 }
 
@@ -87,6 +96,9 @@ export function searchFor(spec: CustomSpec): string {
     params.set("beats", String(spec.beatsPerBar));
   }
   if (spec.clef !== BLANK.clef) params.set("clef", spec.clef);
+  if (spec.left.trim() !== "") {
+    params.set("left", spec.left.replace(/\s+/g, ""));
+  }
   return `?${params}`;
 }
 
@@ -94,7 +106,8 @@ export function searchFor(spec: CustomSpec): string {
  * Builds the song, or says in one line why it cannot be built.
  *
  * The same {@link song} every entry on the list goes through, so a URL melody is held to the same
- * rules — it has to be readable, writable as note heads, and playable on the nine white keys. What
+ * rules — it has to be readable, writable as note heads, and playable on the nine white keys,
+ * unless it carries a left hand and is played with two (see {@link Song.twoHandsOnly}). What
  * changes is only who reads the complaint: here it is whoever is writing the melody, so it comes
  * back as a message rather than as a thrown build error.
  */
@@ -110,6 +123,7 @@ export function buildCustom(spec: CustomSpec): CustomResult {
   }
 
   const title = spec.title.trim().slice(0, MAX_TITLE);
+  const left = spec.left.trim();
   try {
     return {
       song: song({
@@ -121,6 +135,7 @@ export function buildCustom(spec: CustomSpec): CustomResult {
         beatsPerBar: spec.beatsPerBar,
         clef: spec.clef,
         mml,
+        left: left === "" ? undefined : left,
         custom: true,
       }),
     };

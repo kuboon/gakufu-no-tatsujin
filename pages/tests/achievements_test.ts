@@ -205,6 +205,7 @@ Deno.test("a melody out of a URL earns nothing and records nothing", () => {
     title: "",
     beatsPerBar: 4,
     clef: "treble",
+    left: "",
   });
   if ("error" in made) throw new Error(made.error);
 

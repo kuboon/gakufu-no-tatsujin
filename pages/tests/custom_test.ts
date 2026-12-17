@@ -36,6 +36,7 @@ Deno.test("the shortest link is the notes and nothing else", () => {
     title: "",
     beatsPerBar: 4,
     clef: "treble",
+    left: "",
   });
 
   const song = built({ mml: "CDE" });
@@ -66,13 +67,18 @@ Deno.test("a link reads back as the same music, spacing aside", () => {
     title: "ためし",
     beatsPerBar: 2,
     clef: "bass",
+    left: "o3 l2 | c | g",
   };
   const back = readSearch(searchFor(spec));
   if (back === null) throw new Error("the link carried no melody");
-  assertEquals({ ...back, mml: spec.mml }, spec);
+  assertEquals({ ...back, mml: spec.mml, left: spec.left }, spec);
   assertEquals(
     readMml(back.mml, spec.beatsPerBar),
     readMml(spec.mml, spec.beatsPerBar),
+  );
+  assertEquals(
+    readMml(back.left, spec.beatsPerBar),
+    readMml(spec.left, spec.beatsPerBar),
   );
 });
 
@@ -131,6 +137,8 @@ Deno.test("a link carries only what is not already the default", () => {
   assertEquals(search.includes("beats="), false);
   assertEquals(search.includes("clef="), false);
   assertEquals(search.includes("title="), false);
+  assertEquals(search.includes("left="), false);
+  assertEquals(searchFor({ ...BLANK, mml: "c", left: "  \n " }), "?mml=c");
   // Whitespace is for writing, not for playing, so none of it reaches the link.
   assertEquals(searchFor({ ...BLANK, mml: " c\n  d\te " }), "?mml=cde");
   assertEquals(
@@ -191,4 +199,47 @@ Deno.test("a link cannot hand the page a title too long to show", () => {
 
 Deno.test("notation too long to be a melody is refused before it is read", () => {
   assertThrows(() => readMml("c ".repeat(20_000), 4), Error, "長すぎます");
+});
+
+Deno.test("a link can carry a left hand, and then plays with two", () => {
+  const spec = { mml: "o4 l4 | c d e f | g1", left: "o3 l2 | c g | c1" };
+  assertEquals(
+    readSearch(searchFor({ ...BLANK, ...spec }))?.left,
+    "o3l2|cg|c1",
+  );
+
+  const song = built(spec);
+  assertEquals(song.twoHandsOnly, undefined);
+  assertEquals(song.both?.id, `${CUSTOM_ID}:both`);
+  assertEquals(song.both?.custom, true);
+  assertEquals(song.both?.staves?.map((staff) => staff.clef), [
+    "treble",
+    "bass",
+  ]);
+  // The one-hand song stays the melody alone.
+  assertEquals(song.notes.length, 5);
+  assertEquals(song.both?.notes.length, 8);
+});
+
+Deno.test("a left hand out of step with the right says why", () => {
+  assertEquals(
+    refused({ mml: "o4 l4 | c d e f | g1", left: "o3 l1 | c" }).includes(
+      "同じ長さ",
+    ),
+    true,
+  );
+});
+
+Deno.test("a melody too wide for the keys plays with two hands, if it has a left", () => {
+  const wide = "o4 l1 | c | >c | >c";
+  // Without a left hand it has nowhere to be played.
+  assertEquals(refused({ mml: wide }).includes("白鍵が"), true);
+
+  const song = built({ mml: wide, left: "o3 l1 | c | c | c" });
+  assertEquals(song.twoHandsOnly, true);
+  assertEquals(song.both?.staves?.length, 2);
+});
+
+Deno.test("every song on the list still fits the keys for one hand", () => {
+  assertEquals(SONGS.some((song) => song.twoHandsOnly === true), false);
 });
