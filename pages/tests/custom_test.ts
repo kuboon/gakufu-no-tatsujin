@@ -243,3 +243,15 @@ Deno.test("a melody too wide for the keys plays with two hands, if it has a left
 Deno.test("every song on the list still fits the keys for one hand", () => {
   assertEquals(SONGS.some((song) => song.twoHandsOnly === true), false);
 });
+
+Deno.test("comments stay out of a link and cannot swallow the left hand", () => {
+  const spec = {
+    mml: "// right\no4 l4 | c d e f // end",
+    left: "// left only\n",
+  };
+  assertEquals(searchFor({ ...BLANK, ...spec }), "?mml=o4l4%7Ccdef");
+  assertEquals(built(spec).both, undefined);
+
+  const both = built({ ...spec, left: "// left\no3 l1 | c // held" }).both;
+  assertEquals(both?.staves?.[1].notes.length, 1);
+});

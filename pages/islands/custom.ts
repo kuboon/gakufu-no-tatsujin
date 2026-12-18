@@ -12,6 +12,7 @@
  */
 
 import type { ClefName } from "./clefs.ts";
+import { withoutComments } from "./mml.ts";
 import { type Song, song } from "./songs.ts";
 
 /** What a link says about a melody. */
@@ -90,16 +91,21 @@ export function readSearch(search: string): CustomSpec | null {
  */
 export function searchFor(spec: CustomSpec): string {
   const params = new URLSearchParams();
-  params.set("mml", spec.mml.replace(/\s+/g, ""));
+  params.set("mml", squeeze(spec.mml));
   if (spec.title.trim() !== "") params.set("title", spec.title.trim());
   if (spec.beatsPerBar !== BLANK.beatsPerBar) {
     params.set("beats", String(spec.beatsPerBar));
   }
   if (spec.clef !== BLANK.clef) params.set("clef", spec.clef);
-  if (spec.left.trim() !== "") {
-    params.set("left", spec.left.replace(/\s+/g, ""));
+  if (squeeze(spec.left) !== "") {
+    params.set("left", squeeze(spec.left));
   }
   return `?${params}`;
+}
+
+/** Notation as a link carries it: no comments, then no whitespace. */
+function squeeze(mml: string): string {
+  return withoutComments(mml).replace(/\s+/g, "");
 }
 
 /**
@@ -123,7 +129,8 @@ export function buildCustom(spec: CustomSpec): CustomResult {
   }
 
   const title = spec.title.trim().slice(0, MAX_TITLE);
-  const left = spec.left.trim();
+  // A left hand that is nothing but comments is no left hand.
+  const left = withoutComments(spec.left).trim() === "" ? "" : spec.left;
   try {
     return {
       song: song({

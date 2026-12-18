@@ -155,7 +155,8 @@ export function song(spec: SongSpec): Song {
 function twoHands(melody: Song, mml: string, left: string): Song {
   const { beatsPerBar } = melody;
   const rightParts = readMml(mml, beatsPerBar).voices.length;
-  const both = readMml(`${mml},${left}`, beatsPerBar);
+  // On a line of its own, so a comment at the end of the melody cannot swallow the left hand.
+  const both = readMml(`${mml}\n,${left}`, beatsPerBar);
   if (both.bars !== melody.bars) {
     throw new Error(
       `左手が${both.bars}小節、右手が${melody.bars}小節です。同じ長さにしてください。`,
