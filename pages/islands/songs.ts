@@ -10,7 +10,7 @@
  */
 
 import type { ClefName } from "./clefs.ts";
-import { keyRange } from "./keyboard.ts";
+import { keyRange, WHITE_KEYS, whiteKeysNeeded } from "./keyboard.ts";
 import { inOrder, readMml } from "./mml.ts";
 import { type Note, type Rest, silences } from "./music.ts";
 
@@ -50,6 +50,15 @@ export interface Song {
    * a rank earned on it would be a rank they handed themselves.
    */
   custom?: boolean;
+  /**
+   * Set on a URL melody that is too wide for the keyboard on screen but carries a left hand.
+   *
+   * Two-hand mode is played on a MIDI keyboard with no keys on screen, so the width that rules the
+   * melody out for one hand does not apply there. Such a melody plays only as {@link Song.both}.
+   * Songs on the list never carry it: each one is offered for one hand too, and counts toward
+   * records and awards that way, so each one still has to fit.
+   */
+  twoHandsOnly?: boolean;
   /**
    * The song for two hands, when it has a left-hand part written for it.
    *
@@ -114,8 +123,12 @@ export function song(spec: SongSpec): Song {
 
   // The keyboard is one fixed width for every song, so a song too wide for it
   // has to be caught here — at import, which means at build — rather than
-  // narrowing the keys for everyone else.
-  keyRange(lowest, highest);
+  // narrowing the keys for everyone else. A link's melody with a left hand is
+  // the one exception: it can still be played with two hands, where there is
+  // no keyboard on screen to fit.
+  const twoHandsOnly = spec.custom === true && left !== undefined &&
+    whiteKeysNeeded(lowest, highest) > WHITE_KEYS;
+  if (!twoHandsOnly) keyRange(lowest, highest);
 
   const melody: Song = {
     ...rest,
@@ -126,6 +139,7 @@ export function song(spec: SongSpec): Song {
     bars,
     lowest,
     highest,
+    ...(twoHandsOnly ? { twoHandsOnly } : {}),
   };
   if (left === undefined) return melody;
   return { ...melody, both: twoHands(melody, mml, left) };
@@ -141,7 +155,8 @@ export function song(spec: SongSpec): Song {
 function twoHands(melody: Song, mml: string, left: string): Song {
   const { beatsPerBar } = melody;
   const rightParts = readMml(mml, beatsPerBar).voices.length;
-  const both = readMml(`${mml},${left}`, beatsPerBar);
+  // On a line of its own, so a comment at the end of the melody cannot swallow the left hand.
+  const both = readMml(`${mml}\n,${left}`, beatsPerBar);
   if (both.bars !== melody.bars) {
     throw new Error(
       `左手が${both.bars}小節、右手が${melody.bars}小節です。同じ長さにしてください。`,
