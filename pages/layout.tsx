@@ -54,8 +54,8 @@ export async function renderPage(props: LayoutProps): Promise<string> {
         <meta
           name="viewport"
           content={bare
-            ? "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
-            : "width=device-width, initial-scale=1"}
+            ? "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
+            : "width=device-width, initial-scale=1, interactive-widget=resizes-content"}
         />
         {bare ? <meta name="theme-color" content="#1a120d" /> : null}
         <title>{props.title}</title>

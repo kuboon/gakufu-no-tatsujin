@@ -11,6 +11,13 @@
  * are merged into the one time-ordered note list the game plays, because a chord is not a special
  * case downstream — two notes that fall on the same beat are two notes to hit.
  *
+ * A chord can also be written in one part, between single quotes: `'ceg'4` sounds c, e and g together
+ * for a quarter note. The notes inside take no length of their own; the length after the closing
+ * quote is the chord's, and the default length when there is none. Octave changes inside carry on
+ * after it, as they would anywhere else. (`[ ]` is already the repeat, so it cannot be the chord.)
+ *
+ * `//` starts a comment that runs to the end of the line.
+ *
  * What the dialect carries and the game cannot use is dropped on purpose. Volume, gate time and
  * waveform describe a synthesizer voice, and the game brings its own; a bar line is a reading aid
  * that playback ignores. The reader still parses all of it, so a song can be pasted in unchanged.
@@ -75,7 +82,8 @@ export interface Melody {
 export function readMml(mml: string, beatsPerBar: number): Melody {
   // Case means nothing in this notation, and a melody typed into a URL bar arrives in whatever
   // case the writer felt like — `?mml=CDE` as readily as `?mml=cde`.
-  const parts = expandRepeats(mml.toLowerCase()).split(",").map(readPart);
+  const parts = expandRepeats(withoutComments(mml).toLowerCase()).split(",")
+    .map(readPart);
 
   // The pickup is a property of the song, not of a voice within it, so it is read once from the
   // first part; every part's bar lines are then checked against it, which catches a part that has
@@ -126,6 +134,16 @@ export function readMml(mml: string, beatsPerBar: number): Melody {
     pickup,
     voices,
   };
+}
+
+/**
+ * The notation with its `//` comments taken out, line breaks kept.
+ *
+ * Exported because a link squeezes out every line break, which would leave a comment running on
+ * into the music after it: the comments have to go first.
+ */
+export function withoutComments(mml: string): string {
+  return mml.replace(/\/\/[^\n]*/g, "");
 }
 
 /** In time order, and a chord's notes low to high. */
@@ -234,6 +252,50 @@ function readPart(part: string): Read {
       continue;
     }
 
+    if (char === "'") {
+      if (tie) throw new Error("タイ（&）は和音にはつなげません。");
+      const pitches: number[] = [];
+      at += 1;
+      while (part[at] !== "'") {
+        const inner = part[at];
+        if (inner === undefined) throw new Error("和音の ' が閉じていません。");
+        if (/\s/.test(inner)) {
+          at += 1;
+        } else if (inner === ">" || inner === "<") {
+          octave += inner === ">" ? 1 : -1;
+          at += 1;
+        } else if (inner === "o") {
+          [octave, at] = number(part, at + 1, inner);
+        } else if (inner === "n") {
+          const [value, next] = number(part, at + 1, inner);
+          pitches.push(value);
+          at = next;
+        } else if (inner in LETTER_SEMITONES) {
+          let semitones = LETTER_SEMITONES[inner];
+          at += 1;
+          while (at < part.length && "+#-".includes(part[at])) {
+            semitones += part[at] === "-" ? -1 : 1;
+            at += 1;
+          }
+          pitches.push((octave + 1) * 12 + semitones);
+        } else {
+          throw new Error(
+            `和音の中に「${inner}」は書けません。音の高さとオクターブだけを書き、長さは ' のあとに書きます。`,
+          );
+        }
+      }
+      at += 1;
+      if (pitches.length === 0) throw new Error("和音 '' に音がありません。");
+
+      const [beats, next] = lengthAt(part, at, length, "'");
+      at = next;
+      noteShape(beats);
+      for (const midi of new Set(pitches)) notes.push({ midi, beat, beats });
+      sounded = true;
+      beat += beats;
+      continue;
+    }
+
     // A note, a rest, or a pitch by number.
     let midi: number | null = null;
     if (char === "n") {
@@ -254,20 +316,8 @@ function readPart(part: string): Read {
       throw new Error(`「${char}」はこの書きかたにない文字です。`);
     }
 
-    // The length, then any dots, then the beats they add up to.
-    let value = length;
-    if (/\d/.test(part[at] ?? "")) {
-      const [read, next] = number(part, at, char);
-      value = read;
-      at = next;
-    }
-    let beats = 4 / value;
-    let dot = beats;
-    while (part[at] === ".") {
-      dot /= 2;
-      beats += dot;
-      at += 1;
-    }
+    const [beats, next] = lengthAt(part, at, length, char);
+    at = next;
 
     if (midi === null) {
       // A rest is silence that still takes its time.
@@ -294,6 +344,30 @@ function readPart(part: string): Read {
 
   if (tie) throw new Error("タイ（&）が旋律の終わりで宙に浮いています。");
   return { notes, barLines, beats: beat, tempo };
+}
+
+/** The length, then any dots, then the beats they add up to. */
+function lengthAt(
+  part: string,
+  from: number,
+  length: number,
+  command: string,
+): [beats: number, next: number] {
+  let at = from;
+  let value = length;
+  if (/\d/.test(part[at] ?? "")) {
+    const [read, next] = number(part, at, command);
+    value = read;
+    at = next;
+  }
+  let beats = 4 / value;
+  let dot = beats;
+  while (part[at] === ".") {
+    dot /= 2;
+    beats += dot;
+    at += 1;
+  }
+  return [beats, at];
 }
 
 /** Reads the number a command or a note length is written with. */

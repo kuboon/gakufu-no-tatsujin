@@ -156,3 +156,41 @@ Deno.test("every song fills whole bars and lands on its bar lines", () => {
     assertEquals(song.bpm > 0, true, song.id);
   }
 });
+
+Deno.test("a chord in quotes sounds together, for the length after it", () => {
+  assertEquals(played("l8 o4 'ceg'4 'ceg'4. 'ceg' r4.", 3), [
+    "60@0+1",
+    "64@0+1",
+    "67@0+1",
+    "60@1+1.5",
+    "64@1+1.5",
+    "67@1+1.5",
+    "60@2.5+0.5",
+    "64@2.5+0.5",
+    "67@2.5+0.5",
+  ]);
+  // Octaves inside the quotes, by number or by step, carry on after the chord.
+  assertEquals(played("l4 o4 'o3a o4d' e '<b >d+' e"), [
+    "57@0+1",
+    "62@0+1",
+    "64@1+1",
+    "59@2+1",
+    "63@2+1",
+    "64@3+1",
+  ]);
+  assertEquals(played("l4 o4 | c 'ceg'2.", 4).length, 4);
+});
+
+Deno.test("a chord is written as pitches only, and closed", () => {
+  assertThrows(() => readMml("o4 'c4e'", 4), Error, "長さは ' のあとに");
+  assertThrows(() => readMml("o4 'ce", 4), Error, "閉じていません");
+  assertThrows(() => readMml("o4 ''4", 4), Error, "音がありません");
+  assertThrows(() => readMml("o4 c4 & 'ce'4", 4), Error, "和音には");
+});
+
+Deno.test("a comment runs to the end of its line and no further", () => {
+  assertEquals(
+    played("// right hand\nt90 l4 o4 | c d // two notes\n e f"),
+    played("t90 l4 o4 | c d e f"),
+  );
+});

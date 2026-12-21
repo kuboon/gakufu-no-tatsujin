@@ -420,7 +420,7 @@ export const Game = island(
 
           <div class="select__body">
             <ul class="songs" mix={[ref(readDevice)]}>
-              {both ? null : customCard()}
+              {customCard()}
               {both && BOTH_SONGS.length === 0
                 ? (
                   <li key="none" class="songs__none">
@@ -511,6 +511,11 @@ export const Game = island(
      * list is still there to play afterwards. A link that cannot be read shows
      * the reason and a way into the editor with the same notation loaded, so
      * the fix is one page away.
+     *
+     * In two-hand mode it is the link's two-hand version, when the link carries
+     * a left hand, and absent when it does not, like the songs below it. A
+     * melody too wide for the keys on screen says so in one-hand mode rather
+     * than vanishing, so whoever opened the link knows where it went.
      */
     function customCard(): RemixNode {
       if (customError !== null) {
@@ -536,8 +541,24 @@ export const Game = island(
         );
       }
 
-      const mine = custom;
+      const mine = both ? custom?.both ?? null : custom;
       if (mine === null) return null;
+
+      if (mine.twoHandsOnly === true && !both) {
+        return (
+          <li key="custom" class="songs__custom">
+            <div class="song song--broken">
+              <span class="song__head">
+                <span class="song__title">{mine.title}</span>
+                <span class="song__badge">URLの曲</span>
+              </span>
+              <span class="song__credit">
+                鍵盤におさまらない曲です。「両手」をおして、MIDIキーボードで弾いてください。
+              </span>
+            </div>
+          </li>
+        );
+      }
 
       return (
         <li key="custom" class="songs__custom">

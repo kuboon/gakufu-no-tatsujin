@@ -59,8 +59,10 @@ const NOTATION: readonly (readonly [string, string])[] = [
   ["o > <", "オクターブ。o4c が中央ハ"],
   ["[ ]n", "くり返し。回数を省くと2回"],
   ["&", "タイ。同じ高さの音をつなぐ"],
-  [",", "パートの区切り。和音はこれで書く"],
+  ["' '", "和音。'ceg'4 でドミソを四分音符で同時に"],
+  [",", "パートの区切り。和音はこれでも書ける"],
   ["|", "小節線"],
+  ["//", "コメント。行の終わりまで読み飛ばす"],
 ];
 
 export const Maker = island(
@@ -81,6 +83,7 @@ export const Maker = island(
     // The live fields. Held so the URL this page was opened with can be poured
     // into them once, and so the example button has something to write to.
     let mmlNode: HTMLTextAreaElement | null = null;
+    let leftNode: HTMLTextAreaElement | null = null;
     let titleNode: HTMLInputElement | null = null;
     let beatsNode: HTMLInputElement | null = null;
     let clefNode: HTMLSelectElement | null = null;
@@ -101,8 +104,8 @@ export const Maker = island(
     function seed(): void {
       if (seeded) return;
       if (
-        mmlNode === null || titleNode === null || beatsNode === null ||
-        clefNode === null
+        mmlNode === null || leftNode === null || titleNode === null ||
+        beatsNode === null || clefNode === null
       ) return;
       seeded = true;
 
@@ -111,6 +114,7 @@ export const Maker = island(
 
       spec = carried;
       mmlNode.value = carried.mml;
+      leftNode.value = carried.left;
       titleNode.value = carried.title;
       beatsNode.value = String(carried.beatsPerBar);
       clefNode.value = carried.clef;
@@ -234,10 +238,17 @@ export const Maker = island(
       return reading(result.song);
     }
 
-    /** What the melody turned out to be, once it reads. */
+    /**
+     * What the melody turned out to be, once it reads.
+     *
+     * With a left hand, the counts and the preview are both hands together — that is what the link
+     * plays in two-hand mode — and the range is the right hand's, since only one hand is ever on
+     * the keys on screen.
+     */
     function reading(made: Song): RemixNode {
+      const whole = made.both ?? made;
       const seconds = made.bars * made.beatsPerBar * 60 / made.bpm;
-      const pitches = [...new Set(made.notes.map((note) => note.midi))].sort(
+      const pitches = [...new Set(whole.notes.map((note) => note.midi))].sort(
         (a, b) => a - b,
       );
 
@@ -250,7 +261,7 @@ export const Maker = island(
             </li>
             <li>
               <span>音符</span>
-              <strong>{made.notes.length}</strong>
+              <strong>{whole.notes.length}</strong>
             </li>
             <li>
               <span>速さ</span>
@@ -262,10 +273,15 @@ export const Maker = island(
             </li>
           </ul>
           <p class="maker__range">
+            {made.both === undefined ? "" : "右手は"}
             {pitchLabel(made.lowest)}から{pitchLabel(made.highest)}まで、白鍵
             {" "}
-            {whiteKeysNeeded(made.lowest, made.highest)}つぶん。 鍵盤は白鍵{" "}
-            {WHITE_KEYS} つなので、これより広い曲は弾けません。
+            {whiteKeysNeeded(made.lowest, made.highest)}つぶん。{" "}
+            {made.twoHandsOnly === true
+              ? `鍵盤の白鍵 ${WHITE_KEYS} つにおさまらないので、両手モード（MIDIキーボード）でだけ弾けます。`
+              : made.both === undefined
+              ? `鍵盤は白鍵 ${WHITE_KEYS} つなので、これより広い曲は弾けません。`
+              : "左手があるので、両手モード（MIDIキーボード）でも弾けます。"}
           </p>
           <div class="maker__hear">
             <span class="maker__colors">
@@ -283,7 +299,7 @@ export const Maker = island(
               type="button"
               class={playing ? "toggle is-playing" : "toggle"}
               aria-pressed={playing ? "true" : "false"}
-              mix={[on("click", () => void listen(made))]}
+              mix={[on("click", () => void listen(whole))]}
             >
               <span aria-hidden="true">{playing ? "■" : "▶"}</span>
               {playing ? "とめる" : "きいてみる"}
@@ -359,6 +375,28 @@ export const Maker = island(
                 on("input", (event) =>
                   change({
                     mml: (event.currentTarget as HTMLTextAreaElement).value,
+                  })),
+              ]}
+            >
+            </textarea>
+          </div>
+
+          <div class="field">
+            <span class="field__label">左手（両手モード用・なくてもよい）</span>
+            <textarea
+              class="field__input maker__mml"
+              aria-label="左手"
+              rows={3}
+              spellcheck={false}
+              placeholder="o3 l2 | c g | c1"
+              mix={[
+                ref((node) => {
+                  leftNode = node as HTMLTextAreaElement;
+                  seed();
+                }),
+                on("input", (event) =>
+                  change({
+                    left: (event.currentTarget as HTMLTextAreaElement).value,
                   })),
               ]}
             >
