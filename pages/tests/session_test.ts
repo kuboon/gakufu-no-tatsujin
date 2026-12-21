@@ -244,3 +244,45 @@ Deno.test("outside 練習 the hand changes nothing: both hands are the player's"
   assertEquals(result.miss, 12);
   run.stop();
 });
+
+Deno.test("with the wait, a note played early counts, and the music does not stop for it", () => {
+  const run = harness(true);
+  run.session.wait = true;
+  // Two beats before the first note: far earlier than any timing window.
+  while (run.session.position < -2) run.step(0.05);
+  const [first] = run.song.notes;
+  run.session.press(first.midi);
+  run.session.release(first.midi);
+  // The first note is done, so the music runs on through its moment instead of holding there.
+  for (let i = 0; i < 30; i++) run.step(0.05);
+  assert(run.session.position > first.beat + 0.1);
+  run.stop();
+});
+
+Deno.test("with the wait, playing ahead goes in order: a later note is not taken early", () => {
+  const run = harness(true);
+  run.session.wait = true;
+  while (run.session.position < -2) run.step(0.05);
+  const [first, second] = run.song.notes;
+  assert(first.midi !== second.midi);
+  // The second note's key, before the first has been played: not the next note, so nothing.
+  run.session.press(second.midi);
+  run.session.release(second.midi);
+  for (let i = 0; i < 100; i++) run.step(0.05);
+  assertAlmostEquals(run.session.position, first.beat, 1e-6);
+  run.stop();
+});
+
+Deno.test("without the wait, a note played early is not taken", () => {
+  const run = harness(true);
+  while (run.session.position < -2) run.step(0.05);
+  const [first] = run.song.notes;
+  run.session.press(first.midi);
+  run.session.release(first.midi);
+  for (let i = 0; i < 1000; i++) run.step(0.05);
+  const result = run.result();
+  assert(result !== null);
+  assert(result.miss > 0);
+  assertEquals(result.perfect + result.good, 0);
+  run.stop();
+});
