@@ -504,7 +504,10 @@ export const Game = island(
         <section class="select">
           <header class="select__head">
             <div>
-              <h1 class="select__title">楽譜の達人</h1>
+              <div class="select__titlerow">
+                <h1 class="select__title">楽譜の達人</h1>
+                {modeSwitch()}
+              </div>
               <p class="select__lead">
                 音の高さは色。流れてくる音符と同じ色の鍵をおす。
               </p>
@@ -574,7 +577,6 @@ export const Game = island(
 
           <footer class="select__foot">
             <div class="select__side">
-              {modeSwitch()}
               {waitButton()}
               {autoButton()}
               {midiButton()}

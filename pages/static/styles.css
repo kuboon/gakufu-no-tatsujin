@@ -392,6 +392,12 @@ body.bare {
   gap: 1rem;
 }
 
+.select__titlerow {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 .select__title {
   margin: 0;
   font-size: clamp(1.1rem, 5.8vh, 1.6rem);
@@ -569,11 +575,16 @@ body.bare {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .select__hint {
+  min-width: 0;
+  overflow: hidden;
   font-size: clamp(0.55rem, 2.6vh, 0.66rem);
   color: var(--ink-faint);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* A narrow screen is a phone, which has neither the room for this line nor a keyboard to use it. */

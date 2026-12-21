@@ -164,6 +164,13 @@ export class Session {
     return this.#lanes.length;
   }
 
+  /** Where the music stands, in beats: negative in the count-in, held still while it waits. */
+  get position(): number {
+    if (this.#seek !== null) return this.#seek.beat;
+    const now = this.#pausedAt ?? this.#tones.now();
+    return ((this.#holdAt ?? now) - this.#origin) / this.#secondsPerBeat;
+  }
+
   /** How many beats of music are visible ahead of the judgement line. */
   get lookahead(): number {
     return this.song.beatsPerBar * 2;
@@ -291,9 +298,7 @@ export class Session {
    */
   beginSeek(x: number): void {
     if (!this.practice || !this.#running || this.#seek !== null) return;
-    const now = this.#pausedAt ?? this.#tones.now();
-    const clock = this.#holdAt ?? now;
-    const beat = (clock - this.#origin) / this.#secondsPerBeat;
+    const beat = this.position;
     if (this.#pausedAt === null) this.#pausedAt = this.#tones.now();
     this.#seek = { x, from: beat, beat, moved: false };
   }
