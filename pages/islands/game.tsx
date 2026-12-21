@@ -36,6 +36,16 @@ import { Session } from "./session.ts";
 
 type Phase = "select" | "play" | "result";
 
+/**
+ * How the songs are played. 練習 has the helpers — the demo player and the wait — and lets the
+ * staff be dragged through the song, and says nothing about how well anything was hit. チャレンジ
+ * is the song played straight, judged and scored, which is what the records are made of.
+ */
+type Mode = "practice" | "challenge";
+
+/** Where this device remembers which of the two was picked last. */
+const MODE_KEY = "gakufu:mode";
+
 /** The white keys of one octave — the colour legend on the song list. */
 const LEGEND = [60, 62, 64, 65, 67, 69, 71];
 
@@ -68,6 +78,8 @@ export const Game = island(
     let song: Song = SONGS[0];
     let result: Result | null = null;
     let session: Session | null = null;
+    // 練習 until this device says otherwise: a first visit should find the helpers within reach.
+    let mode: Mode = "practice";
     let auto = false;
     // Practice mode, which holds the music at each note until its key is played. Kept between
     // songs, like the demo player, so a child who needs it does not have to ask for it each time.
@@ -124,6 +136,7 @@ export const Game = island(
       if (progress !== null) return;
       progress = readProgress();
       midi = midiSupported() ? "off" : "unsupported";
+      mode = readMode();
 
       const spec = readSearch(globalThis.location?.search ?? "");
       if (spec !== null) {
@@ -175,9 +188,11 @@ export const Game = island(
       // The audio clock can only be started from a gesture, and this is one.
       void tones.unlock();
       session?.stop();
-      session = new Session({ song, tones, onFinish: finish });
-      session.auto = auto;
-      session.wait = wait;
+      const practice = mode === "practice";
+      session = new Session({ song, tones, onFinish: finish, practice });
+      // The helpers stay switched on between songs, but only 練習 has them.
+      session.auto = practice && auto;
+      session.wait = practice && wait;
       result = null;
       reported = null;
       phase = "play";
@@ -188,7 +203,8 @@ export const Game = island(
       // Read before anything is written: whether this is a personal best is a
       // question about the record that stood when the song started.
       const before = progress ?? readProgress();
-      beatBest = !finished.usedAuto && !finished.usedWait &&
+      beatBest = !finished.practice && !finished.usedAuto &&
+        !finished.usedWait &&
         finished.song.custom !== true &&
         finished.score > (before.bests[finished.song.id] ?? 0);
       result = finished;
@@ -224,9 +240,40 @@ export const Game = island(
       void handle.update();
     }
 
+    /**
+     * The demo player and the wait, each turning the other off.
+     *
+     * With both on, the demo player plays each note before the wait can stop for it, so the wait
+     * does nothing — and a lit button that does nothing reads as a broken one.
+     */
     function toggleAuto(): void {
       auto = !auto;
-      if (session !== null) session.auto = auto;
+      if (auto) wait = false;
+      applyHelpers();
+    }
+
+    function toggleWait(): void {
+      wait = !wait;
+      if (wait) auto = false;
+      applyHelpers();
+    }
+
+    function applyHelpers(): void {
+      if (session !== null) {
+        session.auto = auto;
+        session.wait = wait;
+      }
+      void handle.update();
+    }
+
+    function chooseMode(chosen: Mode): void {
+      if (mode === chosen) return;
+      mode = chosen;
+      try {
+        localStorage.setItem(MODE_KEY, mode);
+      } catch {
+        // Only a convenience: the next visit starts in 練習 instead.
+      }
       void handle.update();
     }
 
@@ -235,12 +282,6 @@ export const Game = island(
       // The mode is played on a MIDI keyboard and nothing else, so asking for one is part of
       // turning it on rather than a second thing to remember.
       if (both) void connectMidi();
-      void handle.update();
-    }
-
-    function toggleWait(): void {
-      wait = !wait;
-      if (session !== null) session.wait = wait;
       void handle.update();
     }
 
@@ -267,6 +308,7 @@ export const Game = island(
       const current = session;
       if (current === null) return;
       current.attach([...node.querySelectorAll("canvas")], signal);
+      if (current.practice) attachSwipe(node as HTMLElement, current, signal);
 
       // Two hands are played on MIDI only: there is no keyboard on screen for typing to stand in
       // for, and two hands' worth of keys would not fit on the letters anyway.
@@ -290,7 +332,71 @@ export const Game = island(
       }, { signal });
     }
 
+    /**
+     * Lets a finger drag the staff through the song, in 練習.
+     *
+     * Pointer events rather than touch ones, so a mouse drags it too. The pointer is captured, so a
+     * finger that slides off the staff and onto the keys still drags rather than playing them.
+     */
+    function attachSwipe(
+      node: HTMLElement,
+      current: Session,
+      signal: AbortSignal,
+    ): void {
+      let dragging: number | null = null;
+      node.addEventListener("pointerdown", (event) => {
+        if (dragging !== null || event.button !== 0) return;
+        dragging = event.pointerId;
+        node.setPointerCapture(event.pointerId);
+        current.beginSeek(event.clientX);
+      }, { signal });
+      node.addEventListener("pointermove", (event) => {
+        if (event.pointerId === dragging) current.moveSeek(event.clientX);
+      }, { signal });
+      const end = (event: PointerEvent) => {
+        if (event.pointerId !== dragging) return;
+        dragging = null;
+        current.endSeek();
+      };
+      node.addEventListener("pointerup", end, { signal });
+      node.addEventListener("pointercancel", end, { signal });
+    }
+
+    /** The choice between 練習 and チャレンジ, as two halves of one switch. */
+    function modeSwitch(): RemixNode {
+      const choices: [Mode, string, string][] = [
+        [
+          "practice",
+          "練習",
+          "まってね・おてほんが使えて、楽譜をゆびで うごかせます。点数は出ません",
+        ],
+        [
+          "challenge",
+          "チャレンジ",
+          "おたすけなしで弾いて、点数と記録をのこします",
+        ],
+      ];
+      return (
+        <div class="modes" role="radiogroup" aria-label="あそびかた">
+          {choices.map(([value, label, hint]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              class={mode === value ? "modes__choice is-on" : "modes__choice"}
+              aria-checked={mode === value ? "true" : "false"}
+              title={hint}
+              mix={[on("click", () => chooseMode(value))]}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      );
+    }
+
     function autoButton(): RemixNode {
+      if (mode !== "practice") return null;
       return (
         <button
           type="button"
@@ -323,6 +429,7 @@ export const Game = island(
     }
 
     function waitButton(): RemixNode {
+      if (mode !== "practice") return null;
       return (
         <button
           type="button"
@@ -467,6 +574,7 @@ export const Game = island(
 
           <footer class="select__foot">
             <div class="select__side">
+              {modeSwitch()}
               {waitButton()}
               {autoButton()}
               {midiButton()}
@@ -481,6 +589,8 @@ export const Game = island(
               <span class="select__hint">
                 {both
                   ? "両手は MIDIキーボードで弾きます"
+                  : mode === "practice"
+                  ? "練習では 楽譜をゆびで うごかせます"
                   : "スマホは横向き・パソコンは A〜L キーでも弾けます"}
               </span>
             </div>
@@ -620,8 +730,11 @@ export const Game = island(
 
     function playScreen(): RemixNode {
       const staves = session?.staves ?? 1;
+      const classes = ["play"];
+      if (staves > 1) classes.push("play--both");
+      if (session?.practice === true) classes.push("play--practice");
       return (
-        <section class={staves > 1 ? "play play--both" : "play"}>
+        <section class={classes.join(" ")}>
           <div class="stage">
             <div class="stage__staves" mix={[ref(attachStage)]}>
               {Array.from(
@@ -740,6 +853,44 @@ export const Game = island(
       const summary = result;
       if (summary === null) return selectScreen();
       const next = nextSong(summary.song);
+      const actions = (
+        <div class="result__actions">
+          <button
+            type="button"
+            class="primary"
+            mix={[on("click", () => play(next))]}
+          >
+            つぎの曲：{next.title}
+          </button>
+          <button
+            type="button"
+            class="toggle"
+            mix={[on("click", () => play(summary.song))]}
+          >
+            もういちど
+          </button>
+          <button type="button" class="toggle" mix={[on("click", quit)]}>
+            曲をえらぶ
+          </button>
+        </div>
+      );
+
+      // 練習 keeps no score, so its end has no rank and no counts: only where to go next.
+      if (summary.practice) {
+        return (
+          <section class="result result--practice">
+            <div class="result__main">
+              <div>
+                <span class="result__rank-label">れんしゅう</span>
+                <h2 class="result__title">{summary.song.title}</h2>
+                <p class="result__note">{verdict(summary)}</p>
+              </div>
+              {awards()}
+              {actions}
+            </div>
+          </section>
+        );
+      }
 
       return (
         <section class="result">
@@ -780,25 +931,7 @@ export const Game = island(
 
             {awards()}
 
-            <div class="result__actions">
-              <button
-                type="button"
-                class="primary"
-                mix={[on("click", () => play(next))]}
-              >
-                つぎの曲：{next.title}
-              </button>
-              <button
-                type="button"
-                class="toggle"
-                mix={[on("click", () => play(summary.song))]}
-              >
-                もういちど
-              </button>
-              <button type="button" class="toggle" mix={[on("click", quit)]}>
-                曲をえらぶ
-              </button>
-            </div>
+            {actions}
           </div>
         </section>
       );
@@ -864,6 +997,11 @@ function nextSong(current: Song): Song {
 
 /** One line on what the run was, so the four counts read as detail. */
 function verdict(result: Result): string {
+  if (result.practice) {
+    return result.usedAuto
+      ? "おてほんを 最後まで ききました。"
+      : "最後まで 練習しました。点数は チャレンジで。";
+  }
   if (result.usedAuto) {
     return "おてほんで さいせいしました。じぶんで弾くと記録がのこります。";
   }
@@ -875,6 +1013,17 @@ function verdict(result: Result): string {
     return `ミスなし。全部バッチリまで、あと ${result.good}つ。`;
   }
   return `ひろえなかったのが ${result.miss}つ。あと すこし。`;
+}
+
+/** Which of 練習 and チャレンジ this device picked last, 練習 if it never picked. */
+function readMode(): Mode {
+  try {
+    return localStorage.getItem(MODE_KEY) === "challenge"
+      ? "challenge"
+      : "practice";
+  } catch {
+    return "practice";
+  }
 }
 
 function stars(difficulty: number): string {

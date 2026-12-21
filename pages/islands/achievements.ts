@@ -159,8 +159,9 @@ export function earned(result: Result, before: Progress): Earned[] {
   // The demo player is for listening, so it is never evidence of playing.
   if (result.usedAuto) return [{ key: "listen_through" }];
   // Practice mode waits for every note, so a run through it shows the keys were
-  // found, not that the song was played in time.
-  if (result.usedWait) return [];
+  // found, not that the song was played in time. 練習 is the same: it can be
+  // dragged through bar by bar, and it keeps no score to judge.
+  if (result.usedWait || result.practice) return [];
 
   const cleared = new Set([...before.cleared, result.song.id]);
   const keys: string[] = [];
@@ -228,8 +229,8 @@ export function recordProgress(
   // best. It is not one of the songs, so there is nothing here to say about it.
   if (result.song.custom === true) return previous;
 
-  // Neither the demo player nor practice mode is the song played in time.
-  const counts = !result.usedAuto && !result.usedWait;
+  // Neither the demo player, practice mode nor 練習 is the song played in time.
+  const counts = !result.usedAuto && !result.usedWait && !result.practice;
   const cleared = new Set(previous.cleared);
   if (counts) cleared.add(result.song.id);
 
