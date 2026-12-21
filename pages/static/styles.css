@@ -622,6 +622,54 @@ body.bare {
   background: var(--accent);
 }
 
+/* A song with a left hand: the card itself is not a button, the hands under
+   it are, so it does not lift on hover the way a pressable card does. */
+
+.song--hands:hover,
+.song--hands:focus-within {
+  transform: none;
+}
+
+.song__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.song__hands {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.song__hand {
+  padding: 0.15rem 0.55rem;
+  color: var(--ink);
+  font-size: 0.62rem;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid rgba(253, 242, 228, 0.35);
+  border-radius: 999px;
+  background: rgba(253, 242, 228, 0.08);
+}
+
+.song__hand:hover,
+.song__hand:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Which hand plays, in 練習 on two staves. Over the staff while a song plays,
+   so it takes the dark backing the other buttons there have. */
+
+.stage__bar .modes {
+  background: rgba(26, 18, 13, 0.55);
+}
+
+.stage__bar .modes__choice {
+  padding: 0.2rem 0.6rem;
+}
+
 /* --- the score at the end --- */
 
 .result {

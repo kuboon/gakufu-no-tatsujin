@@ -62,6 +62,11 @@ export interface StageView {
    * With two hands there are two staves and one set of readouts, on the top one.
    */
   hud: boolean;
+  /**
+   * Whether this staff's notes are played for the player — the other hand, while one hand is
+   * practised on its own. They are drawn faintly; the staff itself is not.
+   */
+  faint?: boolean;
 }
 
 const BACKGROUND_TOP = "#2b1d15";
@@ -71,6 +76,8 @@ const BAR_LINE = "rgba(250,238,222,0.3)";
 const TEXT = "#fdf2e4";
 const MUTED = "rgba(253,242,228,0.55)";
 const ACCENT = "#ffc247";
+/** How strongly a note is drawn on a staff that is played for the player. */
+const FAINT_ALPHA = 0.35;
 /** The band the readouts sit in, so notes never slide behind them. */
 const HUD_HEIGHT = 34;
 
@@ -393,6 +400,8 @@ function drawNote(
     ? Math.min(1, Math.max(0, (x - metrics.clefRight) / runway))
     : 1;
   let scale = 1;
+
+  if (view.faint === true) alpha *= FAINT_ALPHA;
 
   if (note.state === "miss") {
     alpha *= 0.4;

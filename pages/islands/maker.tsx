@@ -278,10 +278,10 @@ export const Maker = island(
             {" "}
             {whiteKeysNeeded(made.lowest, made.highest)}つぶん。{" "}
             {made.twoHandsOnly === true
-              ? `鍵盤の白鍵 ${WHITE_KEYS} つにおさまらないので、両手モード（MIDIキーボード）でだけ弾けます。`
+              ? `鍵盤の白鍵 ${WHITE_KEYS} つにおさまらないので、MIDIキーボードの両手でだけ弾けます。`
               : made.both === undefined
               ? `鍵盤は白鍵 ${WHITE_KEYS} つなので、これより広い曲は弾けません。`
-              : "左手があるので、両手モード（MIDIキーボード）でも弾けます。"}
+              : "左手があるので、MIDIキーボードで左手だけや両手でも弾けます。"}
           </p>
           <div class="maker__hear">
             <span class="maker__colors">
@@ -382,7 +382,7 @@ export const Maker = island(
           </div>
 
           <div class="field">
-            <span class="field__label">左手（両手モード用・なくてもよい）</span>
+            <span class="field__label">左手（なくてもよい）</span>
             <textarea
               class="field__input maker__mml"
               aria-label="左手"

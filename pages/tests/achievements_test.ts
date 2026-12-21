@@ -19,6 +19,7 @@ function played(over: Partial<Result> = {}): Result {
     usedAuto: false,
     usedWait: false,
     practice: false,
+    hand: "both",
     score: 1000,
     maxCombo: song.notes.length,
     perfect: song.notes.length,
