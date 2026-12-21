@@ -20,7 +20,7 @@ import {
   recordProgress,
 } from "./achievements.ts";
 import { Tones } from "./audio.ts";
-import { buildCustom, readSearch } from "./custom.ts";
+import { buildCustom, readSearch, searchFor } from "./custom.ts";
 import { GAME_PAGE, report, type Reported } from "./gamecenter.ts";
 import {
   keyboardLayout,
@@ -101,6 +101,9 @@ export const Game = island(
     // would disagree with the HTML every visitor is served.
     let custom: Song | null = null;
     let customError: string | null = null;
+    // The query string that carries that melody, readable or not, so the editor link can open the
+    // editor with it already written in. Empty when the URL carries no melody.
+    let customSearch = "";
     // How far the player has got with a MIDI keyboard, if they asked for one.
     // "unknown" until there is a browser to ask, for the same reason the record
     // above is: the page is built ahead of time, and whether Web MIDI exists is
@@ -141,6 +144,7 @@ export const Game = island(
 
       const spec = readSearch(globalThis.location?.search ?? "");
       if (spec !== null) {
+        customSearch = searchFor(spec);
         const built = buildCustom(spec);
         if ("song" in built) custom = built.song;
         else customError = built.error;
@@ -580,10 +584,10 @@ export const Game = island(
               {midiButton()}
               <a
                 class="toggle"
-                href={`${handle.props.base}/make`}
+                href={`${handle.props.base}/make${customSearch}`}
                 {...DOCUMENT_LINK}
               >
-                曲をつくる
+                {customSearch === "" ? "曲をつくる" : "この曲を編集"}
               </a>
               <span class="select__hint">
                 {mode === "practice"
