@@ -294,7 +294,11 @@ export class Session {
     const now = this.#tones.now();
     // While the music is held, the note it waits on is due right now, however late the press.
     const clock = this.#holdAt ?? now;
-    const target = this.#nearest(midi, clock);
+    // Practice mode lets the player get ahead of the music: it waits for them, so a key found
+    // before its note arrives has been found, and making them press it again once the music stops
+    // only reads as the game ignoring them.
+    const target = this.#nearest(midi, clock) ??
+      (this.#wait ? this.#upcoming(midi, clock) : undefined);
     this.#tones.note(midi, now, (target?.beats ?? 1) * this.#secondsPerBeat);
 
     if (target === undefined) return;
@@ -465,6 +469,30 @@ export class Session {
       if (best === undefined || off < Math.abs(best.at - now)) best = note;
     }
     return best;
+  }
+
+  /**
+   * The note of this pitch among the next ones practice mode would wait for, however early: the
+   * earliest notes still waiting for the player, all of a chord, if they are on screen yet.
+   *
+   * Only those, and not any note further on, so playing ahead still goes in the order the song
+   * does: a key that comes up twice is taken for its next time, never a later one.
+   */
+  #upcoming(midi: number, clock: number): PlayNote | undefined {
+    let next = Infinity;
+    for (const note of this.#notes) {
+      if (note.state === "pending" && this.#yours(note.lane)) {
+        next = Math.min(next, note.at);
+      }
+    }
+    if (next - clock > this.lookahead * this.#secondsPerBeat) return undefined;
+    for (const note of this.#notes) {
+      if (note.midi !== midi || note.state !== "pending") continue;
+      if (this.#yours(note.lane) && Math.abs(note.at - next) < 1e-6) {
+        return note;
+      }
+    }
+    return undefined;
   }
 
   #judge(note: PlayNote, state: NoteState, now: number): void {
