@@ -622,6 +622,17 @@ body.bare {
   background: var(--accent);
 }
 
+/* Which hand plays, in 練習 on two staves. Over the staff while a song plays,
+   so it takes the dark backing the other buttons there have. */
+
+.stage__bar .modes {
+  background: rgba(26, 18, 13, 0.55);
+}
+
+.stage__bar .modes__choice {
+  padding: 0.2rem 0.6rem;
+}
+
 /* --- the score at the end --- */
 
 .result {

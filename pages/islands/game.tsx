@@ -31,7 +31,7 @@ import {
 import { listenMidi, midiSupported } from "./midi.ts";
 import { glowColor, keyColor, noteColor, solfa } from "./music.ts";
 import { BOTH_SONGS, type Song, SONGS } from "./songs.ts";
-import type { Result } from "./session.ts";
+import type { Hand, Result } from "./session.ts";
 import { Session } from "./session.ts";
 
 type Phase = "select" | "play" | "result";
@@ -87,6 +87,9 @@ export const Game = island(
     // Two-hand mode: the songs with a left hand written for them, on two staves and no keyboard.
     // Two hands need a real keyboard under them, so this is offered only alongside MIDI.
     let both = false;
+    // Which hand plays, on a song for two hands in 練習. The other hand is played for the player.
+    // Kept between songs, like the helpers, so a hand being learned stays chosen.
+    let hand: Hand = "both";
     let reported: Reported | null = null;
     // Whether the run on screen beat this device's record for that song.
     let beatBest = false;
@@ -193,6 +196,7 @@ export const Game = island(
       // The helpers stay switched on between songs, but only 練習 has them.
       session.auto = practice && auto;
       session.wait = practice && wait;
+      session.hand = practice ? hand : "both";
       result = null;
       reported = null;
       phase = "play";
@@ -263,6 +267,12 @@ export const Game = island(
         session.auto = auto;
         session.wait = wait;
       }
+      void handle.update();
+    }
+
+    function chooseHand(chosen: Hand): void {
+      hand = chosen;
+      if (session !== null) session.hand = hand;
       void handle.update();
     }
 
@@ -395,6 +405,39 @@ export const Game = island(
       );
     }
 
+    /**
+     * Which hand plays, in 練習 on two staves: both, or one while the other is played for them.
+     *
+     * On the song list whenever two-hand mode and 練習 are both on, and above the staves while such
+     * a song plays, so a hand can be swapped in the middle of the song without starting over.
+     */
+    function handSwitch(playing: boolean): RemixNode {
+      if (mode !== "practice" || !both) return null;
+      if (playing && (session?.staves ?? 1) < 2) return null;
+      const choices: [Hand, string, string][] = [
+        ["both", "両手", "両手で弾きます"],
+        ["right", "右手", "右手だけ弾きます。左手は自動で鳴ります"],
+        ["left", "左手", "左手だけ弾きます。右手は自動で鳴ります"],
+      ];
+      return (
+        <div class="modes" role="radiogroup" aria-label="ひく手">
+          {choices.map(([value, label, hint]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              class={hand === value ? "modes__choice is-on" : "modes__choice"}
+              aria-checked={hand === value ? "true" : "false"}
+              title={hint}
+              mix={[on("click", () => chooseHand(value))]}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      );
+    }
+
     function autoButton(): RemixNode {
       if (mode !== "practice") return null;
       return (
@@ -507,6 +550,7 @@ export const Game = island(
               <div class="select__titlerow">
                 <h1 class="select__title">楽譜の達人</h1>
                 {modeSwitch()}
+                {handSwitch(false)}
               </div>
               <p class="select__lead">
                 音の高さは色。流れてくる音符と同じ色の鍵をおす。
@@ -589,7 +633,9 @@ export const Game = island(
                 曲をつくる
               </a>
               <span class="select__hint">
-                {both
+                {both && mode === "practice" && hand !== "both"
+                  ? "弾かないほうの手は 自動で鳴ります"
+                  : both
                   ? "両手は MIDIキーボードで弾きます"
                   : mode === "practice"
                   ? "練習では 楽譜をゆびで うごかせます"
@@ -747,6 +793,7 @@ export const Game = island(
               )}
             </div>
             <div class="stage__bar">
+              {handSwitch(true)}
               {waitButton()}
               {autoButton()}
               <button
@@ -1000,9 +1047,12 @@ function nextSong(current: Song): Song {
 /** One line on what the run was, so the four counts read as detail. */
 function verdict(result: Result): string {
   if (result.practice) {
-    return result.usedAuto
-      ? "おてほんを 最後まで ききました。"
-      : "最後まで 練習しました。点数は チャレンジで。";
+    if (result.usedAuto) return "おてほんを 最後まで ききました。";
+    if (result.hand !== "both") {
+      const played = result.hand === "right" ? "右手" : "左手";
+      return `${played}を 最後まで 練習しました。つぎは もう片方か 両手で。`;
+    }
+    return "最後まで 練習しました。点数は チャレンジで。";
   }
   if (result.usedAuto) {
     return "おてほんで さいせいしました。じぶんで弾くと記録がのこります。";

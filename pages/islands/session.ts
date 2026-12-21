@@ -31,6 +31,14 @@ const POINTS: Record<NoteState, number> = {
   miss: 0,
 };
 
+/**
+ * Which hand the player plays, on a song for two hands in 練習.
+ *
+ * With one hand, the other hand's notes are played for them, the way the demo player plays them,
+ * so the song still sounds whole while one hand learns its part.
+ */
+export type Hand = "both" | "right" | "left";
+
 /** How a play-through ended. */
 export interface Result {
   song: Song;
@@ -43,6 +51,8 @@ export interface Result {
    * through the song by hand. Never a record, whatever else was on.
    */
   practice: boolean;
+  /** Which hand was being played when the song ended. Always both outside 練習, or on one staff. */
+  hand: Hand;
   score: number;
   maxCombo: number;
   perfect: number;
@@ -55,6 +65,8 @@ export interface Result {
 interface PlayNote extends NoteView {
   /** When it is due, in seconds on the game clock. */
   at: number;
+  /** Which staff it is drawn on: the right hand's at 0, the left hand's at 1. */
+  lane: number;
 }
 
 export interface SessionOptions {
@@ -103,6 +115,7 @@ export class Session {
   #autoUsed = false;
   #wait = false;
   #waitUsed = false;
+  #hand: Hand = "both";
   /**
    * The moment on the game clock the music is held at, while practice mode waits for the right key.
    * Null while the music runs.
@@ -144,7 +157,7 @@ export class Session {
       lowest: song.lowest,
       highest: song.highest,
     }];
-    this.#lanes = staves.map((staff) => ({
+    this.#lanes = staves.map((staff, lane) => ({
       staff,
       notes: staff.notes.map((note) => ({
         midi: note.midi,
@@ -153,6 +166,7 @@ export class Session {
         state: "pending",
         judgedAt: 0,
         at: 0,
+        lane,
       })),
       stage: null,
     }));
@@ -199,6 +213,29 @@ export class Session {
     this.#wait = on;
     // Sticky for the same reason as the demo player.
     if (on) this.#waitUsed = true;
+  }
+
+  /**
+   * One hand at a time, in 練習 on a song for two hands: the other hand's notes are played for the
+   * player as they come due, and a key press is judged against the chosen hand's notes only.
+   *
+   * Has no effect outside 練習 or on a song drawn on one staff, where there is only one way to play.
+   * Not sticky like the helpers above: 練習 keeps no record for it to rule out.
+   */
+  get hand(): Hand {
+    return this.#hand;
+  }
+
+  set hand(hand: Hand) {
+    this.#hand = hand;
+  }
+
+  /** Whether the player plays the notes on this staff, rather than having them played for them. */
+  #yours(lane: number): boolean {
+    if (!this.practice || this.#lanes.length < 2 || this.#hand === "both") {
+      return true;
+    }
+    return lane === (this.#hand === "right" ? 0 : 1);
   }
 
   /**
@@ -421,6 +458,8 @@ export class Session {
     let best: PlayNote | undefined;
     for (const note of this.#notes) {
       if (note.midi !== midi || note.state !== "pending") continue;
+      // The other hand's notes are played for the player, so a key is never taken for one of them.
+      if (!this.#yours(note.lane)) continue;
       const off = Math.abs(note.at - now);
       if (off > GOOD_SECONDS) continue;
       if (best === undefined || off < Math.abs(best.at - now)) best = note;
@@ -491,6 +530,8 @@ export class Session {
         lowest: lane.staff.lowest,
         highest: lane.staff.highest,
         hud: index === 0,
+        // The hand being played for the player is drawn faintly, so the eye goes to the other one.
+        faint: !this.#yours(index),
       });
     });
 
@@ -500,11 +541,14 @@ export class Session {
     }
   }
 
-  /** Plays every note that is due, while the demo player is on. */
+  /**
+   * Plays every note that is due, while the demo player is on — and, while one hand is being
+   * practised, the other hand's notes all the time.
+   */
   #autoPlay(clock: number, now: number): void {
-    if (!this.#auto) return;
     for (const note of this.#notes) {
       if (note.state !== "pending" || note.at > clock) continue;
+      if (!this.#auto && this.#yours(note.lane)) continue;
       this.#tones.note(
         note.midi,
         Math.max(note.at, now),
@@ -559,6 +603,7 @@ export class Session {
       usedAuto: this.#autoUsed,
       usedWait: this.#waitUsed,
       practice: this.practice,
+      hand: this.practice && this.#lanes.length > 1 ? this.#hand : "both",
       score: this.#score,
       maxCombo: this.#maxCombo,
       perfect: this.#counts.perfect,
