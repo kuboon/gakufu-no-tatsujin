@@ -30,7 +30,7 @@ import {
 } from "./keyboard.ts";
 import { listenMidi, midiSupported } from "./midi.ts";
 import { glowColor, keyColor, noteColor, solfa } from "./music.ts";
-import { BOTH_SONGS, type Song, SONGS } from "./songs.ts";
+import { type Song, SONGS } from "./songs.ts";
 import type { Hand, Result } from "./session.ts";
 import { Session } from "./session.ts";
 
@@ -84,11 +84,9 @@ export const Game = island(
     // Practice mode, which holds the music at each note until its key is played. Kept between
     // songs, like the demo player, so a child who needs it does not have to ask for it each time.
     let wait = false;
-    // Two-hand mode: the songs with a left hand written for them, on two staves and no keyboard.
-    // Two hands need a real keyboard under them, so this is offered only alongside MIDI.
-    let both = false;
-    // Which hand plays, on a song for two hands in 練習. The other hand is played for the player.
-    // Kept between songs, like the helpers, so a hand being learned stays chosen.
+    // Which hand plays a song drawn on two staves. Picked on the song's card, and in 練習 swapped
+    // from above the staves; with one hand, the other is played for the player. Carried on to the
+    // next song by つぎの曲, so a hand being learned stays chosen.
     let hand: Hand = "both";
     let reported: Reported | null = null;
     // Whether the run on screen beat this device's record for that song.
@@ -186,8 +184,9 @@ export const Game = island(
       return keyboardLayout(from, to);
     }
 
-    function play(chosen: Song): void {
+    function play(chosen: Song, chosenHand: Hand = "both"): void {
       song = chosen;
+      hand = chosenHand;
       // The audio clock can only be started from a gesture, and this is one.
       void tones.unlock();
       session?.stop();
@@ -245,6 +244,21 @@ export const Game = island(
     }
 
     /**
+     * Plays a song on two staves, with a MIDI keyboard: the only way two hands, or the left hand,
+     * can be played, since there is no keyboard on screen for them.
+     *
+     * Asks for the MIDI keyboard first if it is not connected yet, and starts the song only once it
+     * is, so the count-in does not run out behind the browser's permission prompt.
+     */
+    async function playWithMidi(chosen: Song, which: Hand): Promise<void> {
+      // The audio clock has to start inside the press itself, before anything is awaited.
+      void tones.unlock();
+      if (midi !== "on") await connectMidi();
+      if (midi !== "on") return;
+      play(chosen, which);
+    }
+
+    /**
      * The demo player and the wait, each turning the other off.
      *
      * With both on, the demo player plays each note before the wait can stop for it, so the wait
@@ -284,14 +298,6 @@ export const Game = island(
       } catch {
         // Only a convenience: the next visit starts in 練習 instead.
       }
-      void handle.update();
-    }
-
-    function toggleBoth(): void {
-      both = !both;
-      // The mode is played on a MIDI keyboard and nothing else, so asking for one is part of
-      // turning it on rather than a second thing to remember.
-      if (both) void connectMidi();
       void handle.update();
     }
 
@@ -408,12 +414,13 @@ export const Game = island(
     /**
      * Which hand plays, in 練習 on two staves: both, or one while the other is played for them.
      *
-     * On the song list whenever two-hand mode and 練習 are both on, and above the staves while such
-     * a song plays, so a hand can be swapped in the middle of the song without starting over.
+     * Above the staves while such a song plays, so a hand can be swapped in the middle of the song
+     * without starting over. The first choice is made on the song's card.
      */
-    function handSwitch(playing: boolean): RemixNode {
-      if (mode !== "practice" || !both) return null;
-      if (playing && (session?.staves ?? 1) < 2) return null;
+    function handSwitch(): RemixNode {
+      if (session === null || !session.practice || session.staves < 2) {
+        return null;
+      }
       const choices: [Hand, string, string][] = [
         ["both", "両手", "両手で弾きます"],
         ["right", "右手", "右手だけ弾きます。左手は自動で鳴ります"],
@@ -448,25 +455,6 @@ export const Game = island(
           mix={[on("click", toggleAuto)]}
         >
           おてほん
-        </button>
-      );
-    }
-
-    /**
-     * Two-hand mode's switch. Offered only where the browser has Web MIDI, because the mode is
-     * played on a MIDI keyboard and nothing else.
-     */
-    function bothButton(): RemixNode {
-      if (midi === "unknown" || midi === "unsupported") return null;
-      return (
-        <button
-          type="button"
-          class={both ? "toggle is-on" : "toggle"}
-          aria-pressed={both ? "true" : "false"}
-          title="五線譜を右手と左手の2段にします。MIDIキーボードで弾きます"
-          mix={[on("click", toggleBoth)]}
-        >
-          両手
         </button>
       );
     }
@@ -550,7 +538,6 @@ export const Game = island(
               <div class="select__titlerow">
                 <h1 class="select__title">楽譜の達人</h1>
                 {modeSwitch()}
-                {handSwitch(false)}
               </div>
               <p class="select__lead">
                 音の高さは色。流れてくる音符と同じ色の鍵をおす。
@@ -575,44 +562,11 @@ export const Game = island(
           <div class="select__body">
             <ul class="songs" mix={[ref(readDevice)]}>
               {customCard()}
-              {both && BOTH_SONGS.length === 0
-                ? (
-                  <li key="none" class="songs__none">
-                    両手で弾ける曲は、まだありません。
-                  </li>
-                )
-                : null}
-              {(both ? BOTH_SONGS : SONGS).map((choice) => (
+              {SONGS.map((choice) => (
                 <li key={choice.id}>
-                  <button
-                    type="button"
-                    class="song"
-                    title={choice.lead}
-                    mix={[on("click", () => play(choice))]}
-                  >
-                    <span class="song__head">
-                      <span class="song__title">{choice.title}</span>
-                      <span class="song__stars">
-                        {stars(choice.difficulty)}
-                      </span>
-                    </span>
-                    <span class="song__credit">
-                      {choice.bars}小節・{choice.credit}
-                    </span>
-                    <span class="song__colors">
-                      {scaleOf(choice).map((midi) => (
-                        <span
-                          key={midi}
-                          class="dot"
-                          style={`background:${noteColor(midi)}`}
-                          title={solfa(midi)}
-                        >
-                        </span>
-                      ))}
-                    </span>
-                    <span class="song__spacer"></span>
-                    {songState(choice, record)}
-                  </button>
+                  {withHands(choice)
+                    ? handsCard(choice, record)
+                    : plainCard(choice, record)}
                 </li>
               ))}
             </ul>
@@ -624,7 +578,6 @@ export const Game = island(
               {waitButton()}
               {autoButton()}
               {midiButton()}
-              {bothButton()}
               <a
                 class="toggle"
                 href={`${handle.props.base}/make`}
@@ -633,11 +586,7 @@ export const Game = island(
                 曲をつくる
               </a>
               <span class="select__hint">
-                {both && mode === "practice" && hand !== "both"
-                  ? "弾かないほうの手は 自動で鳴ります"
-                  : both
-                  ? "両手は MIDIキーボードで弾きます"
-                  : mode === "practice"
+                {mode === "practice"
                   ? "練習では 楽譜をゆびで うごかせます"
                   : "スマホは横向き・パソコンは A〜L キーでも弾けます"}
               </span>
@@ -670,10 +619,10 @@ export const Game = island(
      * the reason and a way into the editor with the same notation loaded, so
      * the fix is one page away.
      *
-     * In two-hand mode it is the link's two-hand version, when the link carries
-     * a left hand, and absent when it does not, like the songs below it. A
-     * melody too wide for the keys on screen says so in one-hand mode rather
-     * than vanishing, so whoever opened the link knows where it went.
+     * A link that carries a left hand gets the same hand buttons as any song
+     * with one. A melody too wide for the keys on screen can only be played
+     * with two hands, so where there is no MIDI to play it on, the card says so
+     * rather than vanishing, and whoever opened the link knows where it went.
      */
     function customCard(): RemixNode {
       if (customError !== null) {
@@ -699,10 +648,18 @@ export const Game = island(
         );
       }
 
-      const mine = both ? custom?.both ?? null : custom;
+      const mine = custom;
       if (mine === null) return null;
 
-      if (mine.twoHandsOnly === true && !both) {
+      if (withHands(mine)) {
+        return (
+          <li key="custom" class="songs__custom">
+            {handsCard(mine, null)}
+          </li>
+        );
+      }
+
+      if (mine.twoHandsOnly === true) {
         return (
           <li key="custom" class="songs__custom">
             <div class="song song--broken">
@@ -711,7 +668,7 @@ export const Game = island(
                 <span class="song__badge">URLの曲</span>
               </span>
               <span class="song__credit">
-                鍵盤におさまらない曲です。「両手」をおして、MIDIキーボードで弾いてください。
+                鍵盤におさまらない曲です。MIDIキーボードをつなげるブラウザで、両手で弾いてください。
               </span>
             </div>
           </li>
@@ -754,6 +711,134 @@ export const Game = island(
       );
     }
 
+    /** The card of a song played one way only: the melody, on the keys on screen. */
+    function plainCard(choice: Song, record: Progress): RemixNode {
+      return (
+        <button
+          type="button"
+          class="song"
+          title={choice.lead}
+          mix={[on("click", () => play(choice))]}
+        >
+          <span class="song__head">
+            <span class="song__title">{choice.title}</span>
+            <span class="song__stars">
+              {stars(choice.difficulty)}
+            </span>
+          </span>
+          <span class="song__credit">
+            {choice.bars}小節・{choice.credit}
+          </span>
+          <span class="song__colors">
+            {scaleOf(choice).map((midi) => (
+              <span
+                key={midi}
+                class="dot"
+                style={`background:${noteColor(midi)}`}
+                title={solfa(midi)}
+              >
+              </span>
+            ))}
+          </span>
+          <span class="song__spacer"></span>
+          {songState(choice, record)}
+        </button>
+      );
+    }
+
+    /**
+     * Whether a song's card offers a choice of hands: it has a left hand written for it, and the
+     * browser has Web MIDI to play two staves on. Without MIDI, the card plays the melody alone.
+     */
+    function withHands(choice: Song): boolean {
+      return choice.both !== undefined && midi !== "unknown" &&
+        midi !== "unsupported";
+    }
+
+    /**
+     * The card of a song with a left hand: the song, and a button for each way to play it.
+     *
+     * 右手 is the melody alone on the keys on screen, as on any other card. 左手 and 両手 are the
+     * two staves on a MIDI keyboard; 左手 plays the right hand for the player, so it is a 練習
+     * thing, and チャレンジ leaves it out. A link's melody too wide for the keys has no 右手.
+     *
+     * @param record This device's record, or null for a link's melody, which keeps none
+     */
+    function handsCard(choice: Song, record: Progress | null): RemixNode {
+      const two = choice.both;
+      if (two === undefined) return null;
+      const hands: [string, string, () => void][] = [];
+      if (choice.twoHandsOnly !== true) {
+        hands.push([
+          "右手",
+          "右手の旋律だけを、画面の鍵盤でも弾けます",
+          () => play(choice),
+        ]);
+      }
+      if (mode === "practice") {
+        hands.push([
+          "左手",
+          "左手だけ弾きます。右手は自動で鳴ります。MIDIキーボードで弾きます",
+          () => void playWithMidi(two, "left"),
+        ]);
+      }
+      hands.push([
+        "両手",
+        "右手と左手の2段で弾きます。MIDIキーボードで弾きます",
+        () => void playWithMidi(two, "both"),
+      ]);
+
+      const link = record === null;
+      return (
+        <div
+          class={link ? "song song--hands song--custom" : "song song--hands"}
+          title={choice.lead}
+        >
+          <span class="song__head">
+            <span class="song__title">{choice.title}</span>
+            {link
+              ? <span class="song__badge">URLの曲</span>
+              : <span class="song__stars">{stars(choice.difficulty)}</span>}
+          </span>
+          <span class="song__credit">
+            {link
+              ? `${choice.bars}小節・♩=${choice.bpm}`
+              : `${choice.bars}小節・${choice.credit}`}
+          </span>
+          <span class="song__colors">
+            {scaleOf(two).map((midi) => (
+              <span
+                key={midi}
+                class="dot"
+                style={`background:${noteColor(midi)}`}
+                title={solfa(midi)}
+              >
+              </span>
+            ))}
+          </span>
+          <span class="song__spacer"></span>
+          <span class="song__foot">
+            {record === null
+              ? <span class="song__state">記録はのこりません</span>
+              : songState(choice, record)}
+            <span class="song__hands" role="group" aria-label="ひく手">
+              {hands.map(([label, hint, start]) => (
+                <button
+                  key={label}
+                  type="button"
+                  class="song__hand"
+                  title={hint}
+                  mix={[on("click", start)]}
+                >
+                  {label}
+                </button>
+              ))}
+            </span>
+          </span>
+        </div>
+      );
+    }
+
     /** The one line under a song card: never played, or cleared and the best score. */
     function songState(choice: Song, record: Progress): RemixNode {
       const best = record.bests[choice.id] ?? 0;
@@ -793,7 +878,7 @@ export const Game = island(
               )}
             </div>
             <div class="stage__bar">
-              {handSwitch(true)}
+              {handSwitch()}
               {waitButton()}
               {autoButton()}
               <button
@@ -902,19 +987,24 @@ export const Game = island(
       const summary = result;
       if (summary === null) return selectScreen();
       const next = nextSong(summary.song);
+      // Two staves need the MIDI keyboard, which the next song may have to ask for again.
+      const playNext = () => {
+        if (next.staves === undefined) play(next);
+        else void playWithMidi(next, summary.hand);
+      };
       const actions = (
         <div class="result__actions">
           <button
             type="button"
             class="primary"
-            mix={[on("click", () => play(next))]}
+            mix={[on("click", playNext)]}
           >
             つぎの曲：{next.title}
           </button>
           <button
             type="button"
             class="toggle"
-            mix={[on("click", () => play(summary.song))]}
+            mix={[on("click", () => play(summary.song, summary.hand))]}
           >
             もういちど
           </button>
@@ -1037,11 +1127,18 @@ function scaleOf(song: Song): number[] {
   );
 }
 
-/** The song after this one in its own list, wrapping round at the end. */
+/**
+ * The song after this one on the list, wrapping round at the end, and the first one after a link's
+ * melody. Two staves stay two staves where the next song has a left hand to fill the second.
+ */
 function nextSong(current: Song): Song {
-  const list = current.staves === undefined ? SONGS : BOTH_SONGS;
-  const index = list.findIndex((song) => song.id === current.id);
-  return list[(index + 1) % list.length] ?? current;
+  const index = SONGS.findIndex((song) =>
+    song.id === current.id || song.both?.id === current.id
+  );
+  const next = SONGS[(index + 1) % SONGS.length] ?? current;
+  return current.staves !== undefined && next.both !== undefined
+    ? next.both
+    : next;
 }
 
 /** One line on what the run was, so the four counts read as detail. */
