@@ -18,6 +18,7 @@ function played(over: Partial<Result> = {}): Result {
     song,
     usedAuto: false,
     usedWait: false,
+    practice: false,
     score: 1000,
     maxCombo: song.notes.length,
     perfect: song.notes.length,
@@ -157,6 +158,15 @@ Deno.test("practice mode leaves no clear and no score behind", () => {
     played({ song: songById("tulip"), score: 9999, usedWait: true }),
     NOTHING,
   );
+  assertEquals(after.cleared, []);
+  assertEquals(after.bests, { tulip: 0 });
+  assertEquals(after.best, 0);
+});
+
+Deno.test("練習 earns nothing and leaves no clear or score behind", () => {
+  const run = played({ song: songById("tulip"), score: 9999, practice: true });
+  assertEquals(keys(run), []);
+  const after = recordProgress(run, NOTHING);
   assertEquals(after.cleared, []);
   assertEquals(after.bests, { tulip: 0 });
   assertEquals(after.best, 0);

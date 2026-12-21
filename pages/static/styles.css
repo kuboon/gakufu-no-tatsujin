@@ -268,6 +268,17 @@ body.bare {
   height: 100%;
 }
 
+.play--practice .stage__staves {
+  /* 練習 drags the staff with a finger, so the browser must not take the
+     gesture for a scroll or a zoom. */
+  touch-action: none;
+  cursor: grab;
+}
+
+.play--practice .stage__staves:active {
+  cursor: grabbing;
+}
+
 .play--both .stage__canvas + .stage__canvas {
   border-top: 1px solid var(--line);
 }
@@ -379,6 +390,12 @@ body.bare {
   align-items: flex-end;
   justify-content: space-between;
   gap: 1rem;
+}
+
+.select__titlerow {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
 }
 
 .select__title {
@@ -558,11 +575,16 @@ body.bare {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .select__hint {
+  min-width: 0;
+  overflow: hidden;
   font-size: clamp(0.55rem, 2.6vh, 0.66rem);
   color: var(--ink-faint);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* A narrow screen is a phone, which has neither the room for this line nor a keyboard to use it. */
@@ -571,6 +593,33 @@ body.bare {
   .select__hint {
     display: none;
   }
+}
+
+/* 練習 or チャレンジ: one switch in two halves, so it reads as a choice
+   between two things rather than two more toggles beside the others. */
+
+.modes {
+  display: inline-flex;
+  padding: 0.15rem;
+  border: 1px solid rgba(253, 242, 228, 0.3);
+  border-radius: 999px;
+  background: rgba(253, 242, 228, 0.06);
+}
+
+.modes__choice {
+  padding: 0.25rem 0.8rem;
+  color: var(--ink-soft);
+  font-size: clamp(0.62rem, 3vh, 0.78rem);
+  font-weight: 700;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.modes__choice.is-on {
+  color: var(--ground);
+  background: var(--accent);
 }
 
 /* --- the score at the end --- */
@@ -632,6 +681,15 @@ body.bare {
   font-size: 0.62rem;
   font-weight: 600;
   color: var(--accent);
+}
+
+.result--practice {
+  justify-content: center;
+}
+
+.result--practice .result__main {
+  flex-grow: 0;
+  width: min(100%, 32rem);
 }
 
 .result__main {

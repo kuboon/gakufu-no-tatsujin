@@ -38,6 +38,11 @@ export interface Result {
   usedAuto: boolean;
   /** Whether practice mode held the music for the player at any point. Rules them out too. */
   usedWait: boolean;
+  /**
+   * Whether the song was played in 練習, where nothing is judged out loud and the player can move
+   * through the song by hand. Never a record, whatever else was on.
+   */
+  practice: boolean;
   score: number;
   maxCombo: number;
   perfect: number;
@@ -57,7 +62,15 @@ export interface SessionOptions {
   tones: Tones;
   /** Called once, when the last note has rung out. */
   onFinish: (result: Result) => void;
+  /**
+   * 練習 rather than チャレンジ: no judgement words, no score on screen, and the staff can be
+   * swiped to move through the song. The helpers — the demo player and the wait — belong here.
+   */
+  practice?: boolean;
 }
+
+/** How far a finger has to travel before a touch on the staff counts as a swipe rather than a tap. */
+const SWIPE_PIXELS = 6;
 
 /** A staff on screen and the notes drawn on it. */
 interface Lane {
@@ -69,6 +82,8 @@ interface Lane {
 /** One play-through of one song. */
 export class Session {
   readonly song: Song;
+  /** Whether this play-through is 練習. */
+  readonly practice: boolean;
   #tones: Tones;
   #onFinish: (result: Result) => void;
 
@@ -108,9 +123,16 @@ export class Session {
   };
   #flash: { state: NoteState; at: number } | null = null;
   #nextTick = -COUNT_IN_BEATS;
+  /**
+   * A swipe across the staff in progress, in 練習: where the finger started, the beat the music
+   * stood at then, and the beat the finger has dragged it to. The clock stands still meanwhile.
+   */
+  #seek: { x: number; from: number; beat: number; moved: boolean } | null =
+    null;
 
   constructor(options: SessionOptions) {
     this.song = options.song;
+    this.practice = options.practice === true;
     this.#tones = options.tones;
     this.#onFinish = options.onFinish;
     this.#secondsPerBeat = 60 / options.song.bpm;
@@ -140,6 +162,13 @@ export class Session {
   /** How many staves the song is drawn on, so the page can give each a canvas. */
   get staves(): number {
     return this.#lanes.length;
+  }
+
+  /** Where the music stands, in beats: negative in the count-in, held still while it waits. */
+  get position(): number {
+    if (this.#seek !== null) return this.#seek.beat;
+    const now = this.#pausedAt ?? this.#tones.now();
+    return ((this.#holdAt ?? now) - this.#origin) / this.#secondsPerBeat;
   }
 
   /** How many beats of music are visible ahead of the judgement line. */
@@ -248,12 +277,100 @@ export class Session {
     if (paused && this.#pausedAt === null) {
       this.#pausedAt = this.#tones.now();
     } else if (!paused && this.#pausedAt !== null) {
-      const stopped = this.#tones.now() - this.#pausedAt;
-      this.#shift(stopped);
-      // A note practice mode was waiting on has moved with the rest, so the hold moves with it.
-      if (this.#holdAt !== null) this.#holdAt += stopped;
-      this.#pausedAt = null;
+      this.#resume();
     }
+  }
+
+  /** Starts the clock again from where it was stopped, as if no time had passed. */
+  #resume(): void {
+    if (this.#pausedAt === null) return;
+    const stopped = this.#tones.now() - this.#pausedAt;
+    this.#shift(stopped);
+    // A note practice mode was waiting on has moved with the rest, so the hold moves with it.
+    if (this.#holdAt !== null) this.#holdAt += stopped;
+    this.#pausedAt = null;
+  }
+
+  /**
+   * A finger goes down on the staff, in 練習: the music stops where it is, ready to be dragged.
+   *
+   * @param x Where the finger is, in CSS pixels across the page
+   */
+  beginSeek(x: number): void {
+    if (!this.practice || !this.#running || this.#seek !== null) return;
+    const beat = this.position;
+    if (this.#pausedAt === null) this.#pausedAt = this.#tones.now();
+    this.#seek = { x, from: beat, beat, moved: false };
+  }
+
+  /**
+   * The finger moves: the staff follows it, the way a page follows a finger.
+   *
+   * Dragging left pulls the music that is coming towards the judgement line, so it moves the song
+   * forwards; dragging right brings back what has gone by. The song can be dragged back as far as
+   * the count-in bar before its first note, and forwards as far as its last bar line.
+   */
+  moveSeek(x: number): void {
+    const seek = this.#seek;
+    if (seek === null) return;
+    const perBeat = this.#lanes[0]?.stage?.pixelsPerBeat(this.lookahead) ?? 0;
+    if (perBeat <= 0) return;
+    if (Math.abs(x - seek.x) >= SWIPE_PIXELS) seek.moved = true;
+    if (!seek.moved) return;
+    const last = this.song.bars * this.song.beatsPerBar;
+    seek.beat = Math.min(
+      last,
+      Math.max(-COUNT_IN_BEATS, seek.from - (x - seek.x) / perBeat),
+    );
+  }
+
+  /** The finger lifts: the music carries on from wherever the staff was left. */
+  endSeek(): void {
+    const seek = this.#seek;
+    if (seek === null) return;
+    this.#seek = null;
+    if (!seek.moved) {
+      // A tap, not a swipe: carry on exactly where it stopped.
+      this.#resume();
+      return;
+    }
+    this.#jump(seek.beat);
+  }
+
+  /**
+   * Puts the music at this beat and sets it going from there.
+   *
+   * Every note from here on is waiting to be played again, so a phrase dragged back can be played
+   * once more. Notes before it are over, whether or not they were played: left waiting, practice
+   * mode would hold the music at one of them, back where the player just dragged away from.
+   */
+  #jump(beat: number): void {
+    const now = this.#tones.now();
+    this.#origin = now - beat * this.#secondsPerBeat;
+    this.#end = 0;
+    for (const note of this.#notes) {
+      note.at = this.#origin + note.beat * this.#secondsPerBeat;
+      this.#end = Math.max(
+        this.#end,
+        note.at + note.beats * this.#secondsPerBeat,
+      );
+      if (note.beat >= beat - 1e-6) {
+        note.state = "pending";
+        note.judgedAt = 0;
+      } else if (note.state === "pending") {
+        note.state = "miss";
+        note.judgedAt = now;
+      }
+    }
+    this.#holdAt = null;
+    this.#pausedAt = null;
+    this.#flash = null;
+    this.#combo = 0;
+    // The next tick is the next beat of the count-in, or the next downbeat once the song is under way.
+    const perBar = this.song.beatsPerBar;
+    this.#nextTick = beat < 0
+      ? Math.ceil(beat)
+      : Math.ceil(beat / perBar - 1e-6) * perBar;
   }
 
   /** Moves the rest of the song later by this many seconds, after the clock has stood still. */
@@ -335,9 +452,12 @@ export class Session {
     // The demo player goes first, so it plays a note before practice mode can wait on it.
     this.#autoPlay(this.#holdAt ?? now, now);
     const clock = this.#hold(now);
-    const beat = (clock - this.#origin) / this.#secondsPerBeat;
+    // While a finger drags the staff, what is drawn is where the finger has put it.
+    const beat = this.#seek?.beat ??
+      (clock - this.#origin) / this.#secondsPerBeat;
 
-    this.#countIn(clock, beat);
+    // Dragging is silent: a swipe across ten bars would otherwise tick out all ten.
+    if (this.#seek === null) this.#countIn(clock, beat);
 
     for (const note of this.#notes) {
       if (note.state === "pending" && clock - note.at > MISS_SECONDS) {
@@ -359,12 +479,14 @@ export class Session {
         clef: lane.staff.clef,
         score: this.#score,
         combo: this.#combo,
+        practice: this.practice,
         bar: Math.min(
           this.song.bars,
           Math.max(1, Math.floor(beat / this.song.beatsPerBar) + 1),
         ),
         progress: Math.min(1, played),
-        flash: this.#flash,
+        // 練習 says nothing about how well a note was hit.
+        flash: this.practice ? null : this.#flash,
         rests: lane.staff.rests,
         lowest: lane.staff.lowest,
         highest: lane.staff.highest,
@@ -436,6 +558,7 @@ export class Session {
       song: this.song,
       usedAuto: this.#autoUsed,
       usedWait: this.#waitUsed,
+      practice: this.practice,
       score: this.#score,
       maxCombo: this.#maxCombo,
       perfect: this.#counts.perfect,

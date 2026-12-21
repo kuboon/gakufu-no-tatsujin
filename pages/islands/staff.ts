@@ -47,6 +47,8 @@ export interface StageView {
   clef: ClefName;
   score: number;
   combo: number;
+  /** 練習: the readouts leave out the score and the combo, which 練習 does not keep. */
+  practice: boolean;
   /** The bar being played, counting from 1. */
   bar: number;
   /** How far through the song, 0 to 1. */
@@ -133,6 +135,15 @@ export class Stage {
     this.#context?.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
+  /**
+   * How many pixels one beat of music takes up across the staff, so a finger dragging the staff
+   * can be turned into beats.
+   */
+  pixelsPerBeat(lookahead: number): number {
+    const width = this.#canvas.clientWidth;
+    return (width - hitLine(width)) / lookahead;
+  }
+
   /** Draws one frame. */
   draw(view: StageView): void {
     const context = this.#context;
@@ -157,7 +168,7 @@ export class Stage {
     const height = this.#height;
     const top = view.hud ? HUD_HEIGHT : 0;
     const space = Math.min((height - top) / 8.5, 34);
-    const hitX = Math.max(78, width * 0.22);
+    const hitX = hitLine(width);
     const clef = CLEFS[view.clef];
     const bottomStep = staffStep(clef.bottom);
     const middleStep = bottomStep + 4;
@@ -174,6 +185,11 @@ export class Stage {
       middleStep,
     };
   }
+}
+
+/** Where the judgement line stands across a staff this wide. */
+function hitLine(width: number): number {
+  return Math.max(78, width * 0.22);
 }
 
 /**
@@ -559,6 +575,31 @@ function drawHud(
 
   context.textBaseline = "middle";
   context.textAlign = "left";
+
+  if (view.practice) {
+    // No score to keep, so the left end says what this is instead, and the middle, where the combo
+    // would be, says how to move around in it.
+    context.fillStyle = TEXT;
+    context.font = `700 ${Math.round(size * 0.8)}px system-ui, sans-serif`;
+    const label = "れんしゅう";
+    context.fillText(label, 12, HUD_HEIGHT / 2 + 2);
+    const after = 12 + context.measureText(label).width + 8;
+    context.font = `500 ${Math.round(size * 0.62)}px system-ui, sans-serif`;
+    context.fillStyle = MUTED;
+    context.fillText(
+      `${view.bar} / ${view.bars}小節`,
+      after,
+      HUD_HEIGHT / 2 + 3,
+    );
+    context.textAlign = "center";
+    context.fillText(
+      "楽譜を ゆびで うごかせます",
+      metrics.width / 2,
+      HUD_HEIGHT / 2 + 3,
+    );
+    return;
+  }
+
   context.fillStyle = TEXT;
   context.font = `700 ${Math.round(size)}px system-ui, sans-serif`;
   const score = `${view.score}`;
